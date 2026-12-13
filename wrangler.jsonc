@@ -15,10 +15,16 @@
   // entrypoint の Internal は Queria の API の Worker 用の入口で、トークンなしで公開データを読める
   "services": [
     { "binding": "DATA_GATEWAY", "service": "queria-data-gateway", "entrypoint": "Internal" },
-    // API キーの照合と回数の上限 (src/keys.ts)。queria.io の queria-api-keys
+    // API キーの照合と回数の上限 (@queria-io/api-kit)。queria.io の queria-api-keys
     { "binding": "KEYS", "service": "queria-api-keys" },
   ],
-  "observability": { "enabled": true, "head_sampling_rate": 1, "issues": { "enabled": true } },
+  // 検索語入りの URL を Workers Logs に残さない
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "issues": { "enabled": true },
+    "logs": { "invocation_logs": false },
+  },
   // stg (economic-impact.stg.queria.io)。キーの照合は queria-api-keys-stg。
   // データは本番と同じ data.queria.io の公開データセットを読むだけ。
   // named env はバインディングを継承しないので全部書き直す。workers.dev と preview URL は出さない（入口は stg のドメインだけ）

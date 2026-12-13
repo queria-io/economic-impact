@@ -1,3 +1,5 @@
+import { ApiError } from "@queria-io/api-kit";
+
 // 経済波及効果の計算。逆行列係数 [I-(I-M)A]^-1 と部門ごとの係数 (データセットの multipliers_by_sector) から、
 // 最終需要の増加が生む生産・粗付加価値・雇用者所得の増加を、掛け算と足し算だけで求める。
 // データを読む処理を持たないので、ブラウザでも Worker でも同じように使える
@@ -60,7 +62,12 @@ export type Impact = {
 };
 
 /** 計算できない入力。メッセージは利用者にそのまま返す */
-export class ImpactError extends Error {}
+/** 表では計算できない入力。invalid_request で返す */
+export class ImpactError extends ApiError {
+  constructor(message: string) {
+    super("invalid_request", message, 400);
+  }
+}
 
 const sum = (xs: ArrayLike<number>): number => Array.from(xs).reduce((a, b) => a + b, 0);
 
@@ -93,8 +100,8 @@ export const demandVector = (sectors: Sector[], demand: Demand[]): Float64Array 
   const seen = new Set<string>();
   for (const { code, amount } of demand) {
     const i = index.get(code);
-    if (i === undefined) throw new ImpactError(`部門コード ${code} はこの表にありません`);
-    if (seen.has(code)) throw new ImpactError(`部門コード ${code} が 2 回以上あります`);
+    if (i === undefined) throw new ImpactError(`Sector code ${code} is not in this table`);
+    if (seen.has(code)) throw new ImpactError(`Sector code ${code} appears more than once`);
     seen.add(code);
     d[i] = amount;
   }
@@ -104,7 +111,7 @@ export const demandVector = (sectors: Sector[], demand: Demand[]): Float64Array 
 export const impact = (model: Model, demand: Demand[], options: Options = {}): Impact => {
   const { sectors, inverse } = model;
   if (inverse.length !== sectors.length ** 2)
-    throw new Error("逆行列係数の大きさが部門の数と合いません");
+    throw new Error("The inverse matrix size does not match the number of sectors");
   const d = demandVector(sectors, demand);
   const domestic = options.domestic ?? false;
   const va = Float64Array.from(sectors, (s) => s.value_added_ratio);
@@ -120,7 +127,7 @@ export const impact = (model: Model, demand: Demand[], options: Options = {}): I
     const c = ratios(sectors, (s) => s.household_consumption_share);
     if (!w || !c)
       throw new ImpactError(
-        "この表には 2 次波及効果に使う雇用者所得率か民間消費支出の構成比がありません",
+        "This table has no compensation ratio or household consumption shares for second-round effects",
       );
     const consumption = k * dot(w, x1);
     // 消費は家計が買うものなので、地元の発注とは違い輸入係数を掛ける

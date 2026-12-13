@@ -1,16 +1,21 @@
 // 経済波及効果 API。産業連関表の逆行列係数 (Queria の io_tables) から、最終需要の増加が生む生産・粗付加価値・
 // 雇用者所得の増加を返す (README.md)。応答は Queria の API で共通の形 (snake_case・source・{"error":{"code","message"}})
-import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { createRoute, z } from "@hono/zod-openapi";
+import {
+  type ApiBindings,
+  apiApp,
+  ErrorSchema,
+  reject,
+  Unavailable,
+  waitUntilOf,
+} from "@queria-io/api-kit";
 import { cacheApiFooterCache } from "@queria-io/fdl";
 import type { Context } from "hono";
-import { cors } from "hono/cors";
-import { HTTPException } from "hono/http-exception";
 
-import { impact, ImpactError } from "./impact";
-import { checkKey, type KeyService } from "./keys";
-import { type Data, dataOptionsOf, loadData, type TableInfo, Unavailable } from "./source";
+import { impact } from "./impact";
+import { type Data, dataOptionsOf, loadData, type TableInfo } from "./source";
 
-export type Env = {
+export type Env = ApiBindings & {
   /** 産業連関表のデータセット (handle/name)。data.queria.io/datasets/<DATASET>/ から読む */
   DATASET: string;
   /** データを写した自分の R2 バケット (セルフホスト)。datasets/<データセット>/ の下に置く。あれば data.queria.io を読まない */
@@ -19,37 +24,10 @@ export type Env = {
   QUERIA_TOKEN?: string;
   /** data.queria.io (Queria の data-gateway)。無ければふつうの fetch で読む */
   DATA_GATEWAY?: Fetcher;
-  /** API キーの照合と回数の上限 (src/keys.ts)。無ければ照合しない (セルフホスト・テスト・手元) */
-  KEYS?: KeyService;
 };
 
 const API_VERSION = "0.1.0";
-const RATE_LIMIT =
-  "無料のキーは 1 分に 300 回・1 日 5 万回、Pro のキーは 1 分に 3,000 回、キーなしは IP アドレスごとに 1 分に 10 回・1 日 100 回まで";
-
-type ErrorCode =
-  | "invalid_request"
-  | "invalid_key"
-  | "key_suspended"
-  | "origin_not_allowed"
-  | "not_found"
-  | "method_not_allowed"
-  | "rate_limited"
-  | "internal";
-
-const STATUS: Record<ErrorCode, 400 | 401 | 403 | 404 | 405 | 429 | 502> = {
-  invalid_request: 400,
-  invalid_key: 401,
-  key_suspended: 403,
-  origin_not_allowed: 403,
-  not_found: 404,
-  method_not_allowed: 405,
-  rate_limited: 429,
-  internal: 502,
-};
-
-const fail = (c: Context, code: ErrorCode, message: string) =>
-  c.json({ error: { code, message } }, STATUS[code], { "Cache-Control": "no-store" });
+const RATE_LIMIT = "無料のキーは 1 分に 300 回・1 日 5 万回、Pro のキーは 1 分に 3,000 回まで";
 
 /** 表の種類ごとの出典の表示 */
 const ATTRIBUTION: Record<string, string> = {
@@ -61,7 +39,9 @@ const ATTRIBUTION: Record<string, string> = {
 const sourceOf = (dataset: string, version: string, tables: readonly TableInfo[]) => ({
   dataset,
   version,
-  attribution: [...new Set(tables.map((t) => ATTRIBUTION[t.kind]).filter((a) => a !== undefined))],
+  attribution: [
+    ...new Set(tables.map((t) => ATTRIBUTION[t.kind]).filter((a) => a !== undefined)),
+  ].join(" / "),
 });
 
 /** データを読む。テストでは手元の値を渡す。waitUntil にはリクエストのあとも続ける処理を渡す */
@@ -79,63 +59,23 @@ const fromQueria: Load = (env, waitUntil) =>
   );
 
 export const makeApp = (load: Load) => {
-  const waitUntilOf = (c: Context) => {
-    try {
-      const ctx = c.executionCtx;
-      return (p: Promise<unknown>) => ctx.waitUntil(p);
-    } catch {
-      return undefined;
-    }
-  };
   const data = async (c: Context<{ Bindings: Env }>) => {
     try {
       return await load(c.env, waitUntilOf(c));
     } catch (e) {
-      throw new Unavailable("データを読めません", { cause: e });
+      throw new Unavailable("cannot read the data", { cause: e });
     }
   };
-  const app = new OpenAPIHono<{ Bindings: Env }>({
-    defaultHook: (result, c) => {
-      if (result.success) return undefined;
-      const issue = result.error.issues[0];
-      return fail(c, "invalid_request", `${issue?.path.join(".") ?? ""}: ${issue?.message ?? ""}`);
-    },
-  });
-
-  app.onError((err, c) => {
-    if (err instanceof ImpactError) return fail(c, "invalid_request", err.message);
-    // 本文が JSON として読めない (400)・Content-Type が JSON でない (415) などは Hono が投げる
-    if (err instanceof HTTPException && err.status < 500)
-      return fail(
-        c,
-        "invalid_request",
-        "本文は Content-Type: application/json の JSON で送ってください",
-      );
-    console.error(err);
-    if (err instanceof Unavailable) return fail(c, "internal", "データを読めません");
-    return fail(c, "internal", "サーバーで問題が起きました");
-  });
-
-  app.use("*", cors({ origin: "*", allowMethods: ["GET", "POST"] }));
-
-  app.use("/v1/*", async (c, next) => {
-    if (c.req.method === "OPTIONS") return next();
-    const checked = await checkKey(c.env.KEYS, "economic-impact", c.req.raw);
-    if (!checked.ok) return fail(c, checked.code, checked.message);
-    return next();
-  });
-
-  const ErrorSchema = z
-    .object({ error: z.object({ code: z.string(), message: z.string() }) })
-    .openapi("Error");
+  // エラーの形・CORS・API キーの照合 (/v1/*) は共通 (@queria-io/api-kit)。計算できない入力は ImpactError (invalid_request)
+  const app = apiApp<{ Bindings: Env }>("economic-impact");
 
   const Source = z
     .object({
       dataset: z.string(),
       version: z.string().openapi({ description: "答えに使ったデータのバージョン" }),
-      attribution: z
-        .array(z.string())
-        .openapi({ description: "出典の表示。結果を公開するときは一緒に表示する" }),
+      attribution: z.string().openapi({
+        description: "出典の表示 (複数は「 / 」でつなぐ)。結果を公開するときは一緒に表示する",
+      }),
     })
     .openapi("Source");
 
@@ -175,7 +115,7 @@ export const makeApp = (load: Load) => {
     })
     .openapi("Sector");
 
-  const errors = (codes: (400 | 404 | 429 | 502)[]) =>
+  const errors = (codes: (400 | 404 | 429 | 500)[]) =>
     Object.fromEntries(
       [...codes, ...([401, 403] as const)].map((code) => [
         code,
@@ -187,7 +127,7 @@ export const makeApp = (load: Load) => {
             403: "キーが止められている (key_suspended) か、キーに登録していない Origin から呼んだ (origin_not_allowed)",
             404: "その ID の表が無い",
             429: `リクエストの回数が上限 (${RATE_LIMIT}) を超えた`,
-            502: "データを読めない",
+            500: "データを読めない",
           }[code],
         },
       ]),
@@ -223,7 +163,7 @@ export const makeApp = (load: Load) => {
         },
         description: "表 ID の順",
       },
-      ...errors([400, 429, 502]),
+      ...errors([400, 429, 500]),
     },
   });
 
@@ -261,7 +201,7 @@ export const makeApp = (load: Load) => {
         },
         description: "部門は表の中の順",
       },
-      ...errors([404, 429, 502]),
+      ...errors([404, 429, 500]),
     },
   });
 
@@ -274,7 +214,7 @@ export const makeApp = (load: Load) => {
   app.openapi(tableRoute, async (c) => {
     const d = await data(c);
     const found = await find(d, c.req.valid("param").table_id);
-    if (!found) return fail(c, "not_found", "その ID の表はありません") as never;
+    if (!found) return reject("not_found", "No table has this ID");
     return c.json(
       {
         table: found.table,
@@ -378,7 +318,7 @@ export const makeApp = (load: Load) => {
         },
         description: "経済波及効果",
       },
-      ...errors([400, 404, 429, 502]),
+      ...errors([400, 404, 429, 500]),
     },
   });
 
@@ -386,7 +326,7 @@ export const makeApp = (load: Load) => {
     const body = c.req.valid("json");
     const d = await data(c);
     const found = await find(d, body.table_id);
-    if (!found) return fail(c, "not_found", "その ID の表はありません") as never;
+    if (!found) return reject("not_found", "No table has this ID");
     const result = impact(
       found.model,
       body.demand.map((x) => ({ code: x.sector, amount: x.amount })),
@@ -410,7 +350,7 @@ export const makeApp = (load: Load) => {
   });
   app.doc31("/openapi.json", {
     openapi: "3.1.0",
-    security: [{ ApiKeyQuery: [] }, { ApiKeyBearer: [] }, {}],
+    security: [{ ApiKeyBearer: [] }, { ApiKeyQuery: [] }],
     info: {
       title: "Queria Economic Impact",
       version: API_VERSION,
@@ -421,7 +361,7 @@ export const makeApp = (load: Load) => {
           "- `GET /v1/tables/{table_id}`: 表の部門と係数を返す",
           "- `POST /v1/impact`: 最終需要の増加から経済波及効果を計算する",
         ].join("\n"),
-        "API キーを `key` のクエリか `Authorization: Bearer` で渡す。キーは [queria.io](https://queria.io/settings/developer-keys) でログインして発行する。ブラウザから呼ぶときは、呼び出し元の Origin をキーに登録する。",
+        "API キーを `Authorization: Bearer` で渡す (`key` のクエリは Origin を登録したブラウザ用のキーだけ)。キーは [queria.io](https://queria.io/settings/developer-keys) でログインして発行する。",
         `呼び出しの回数の上限は、${RATE_LIMIT}。無料のキーで結果を公開するときは \`source.attribution\` の出典も表示する。`,
         "`info.version` はセマンティックバージョニングで付ける。1.0.0 より前は互換性を約束しない。",
       ].join("\n\n"),
@@ -449,13 +389,9 @@ export const makeApp = (load: Load) => {
     ["/v1/tables/:table_id", "GET"],
     ["/v1/impact", "POST"],
   ] as const) {
-    app.all(path, (c) => {
-      c.header("Allow", allow);
-      return fail(c, "method_not_allowed", `${allow} で呼んでください`);
-    });
+    app.all(path, () => reject("method_not_allowed", `Use ${allow}`, { Allow: allow }));
   }
 
-  app.notFound((c) => fail(c, "not_found", "見つかりません"));
   return app;
 };
 

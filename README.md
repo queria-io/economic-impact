@@ -9,7 +9,8 @@
 仕様は `/docs`（`/openapi.json`）にあります。
 
 ```bash
-curl -X POST "https://economic-impact.queria.io/v1/impact?key=$KEY" \
+curl -X POST "https://economic-impact.queria.io/v1/impact" \
+  -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -d '{"table_id":"national_2020_37","demand":[{"sector":"11","amount":10000}],"consumption_rate":0.7}'
 ```

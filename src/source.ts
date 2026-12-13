@@ -17,7 +17,10 @@ import {
   type Version,
 } from "@queria-io/fdl";
 
+import { Unavailable } from "@queria-io/api-kit";
 import type { Model, Sector } from "./impact";
+
+export { Unavailable };
 
 /** 読む表。FDL では右の名前 (スキーマ.表) で引く */
 export const TABLES = {
@@ -47,9 +50,6 @@ export type Data = {
   model: (tableId: string) => Promise<Model | null>;
 };
 
-/** データを読めなかった (502 internal で返す) */
-export class Unavailable extends Error {}
-
 /** 応答に載せるバージョン (io_tables-日付-ID の頭 8 桁) */
 export const versionName = (v: Version): string =>
   `io_tables-${v.record.created_at.slice(0, 10).replaceAll("-", "")}-${v.record.id.slice(0, 8)}`;
@@ -77,7 +77,7 @@ const numOrNull = (v: unknown): number | null => (v === null || v === undefined 
 /** 決まった値のどれか。知らない値はデータの形が変わったものとして止める */
 const oneOf = <T extends string>(v: unknown, values: readonly T[]): T => {
   const found = values.find((x) => x === v);
-  if (found === undefined) throw new Unavailable(`知らない値 ${String(v)}`);
+  if (found === undefined) throw new Unavailable(`Unknown value ${String(v)}`);
   return found;
 };
 
@@ -114,18 +114,18 @@ export const buildModel = (
   inverse: { row_code: string; col_code: string; open: number }[],
 ): Model => {
   const n = sectors.length;
-  if (n === 0) throw new Unavailable("部門ごとの係数が無い");
+  if (n === 0) throw new Unavailable("No multipliers by sector");
   const index = new Map(sectors.map((s, i) => [s.code, i]));
   const m = new Float64Array(n * n);
   for (const r of inverse) {
     const i = index.get(r.row_code);
     const j = index.get(r.col_code);
     if (i === undefined || j === undefined)
-      throw new Unavailable(`部門 ${r.row_code}・${r.col_code} が無い`);
+      throw new Unavailable(`No sector ${r.row_code} or ${r.col_code}`);
     m[i * n + j] = r.open;
   }
   if (inverse.length !== n * n)
-    throw new Unavailable(`逆行列係数が ${inverse.length} 個 (${n * n} 個のはず)`);
+    throw new Unavailable(`${inverse.length} inverse coefficients (expected ${n * n})`);
   return { sectors, inverse: m };
 };
 
@@ -133,7 +133,7 @@ export const buildModel = (
 export const openData = (store: Store, v: Version, cache?: FooterCache): Data => {
   const files = once(async (table: string): Promise<ParquetFile[]> => {
     const data = tableFiles(v, table) ?? [];
-    if (data.length === 0) throw new Unavailable(`${table} が無い`);
+    if (data.length === 0) throw new Unavailable(`No ${table}`);
     if (data.some((f) => f.deletes)) throw new Unavailable(`${table} has deletes`);
     return Promise.all(data.map((f) => openParquet(store, f, { cache })));
   });

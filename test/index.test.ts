@@ -35,10 +35,10 @@ describe("API", () => {
   it("表の一覧を年と種類で絞る", async () => {
     const body = (await (await get("/v1/tables?year=2020")).json()) as {
       tables: TableInfo[];
-      source: { attribution: string[] };
+      source: { attribution: string };
     };
     expect(body.tables.map((t) => t.table_id)).toEqual(["national_2020_2"]);
-    expect(body.source.attribution).toEqual(["総務省ほか「産業連関表」を加工して作成"]);
+    expect(body.source.attribution).toBe("総務省ほか「産業連関表」を加工して作成");
     const none = (await (await get("/v1/tables?kind=extended")).json()) as { tables: unknown[] };
     expect(none.tables).toEqual([]);
   });
@@ -77,7 +77,7 @@ describe("API", () => {
     });
     expect(unknown.status).toBe(400);
     expect(await unknown.json()).toEqual({
-      error: { code: "invalid_request", message: "部門コード 99 はこの表にありません" },
+      error: { code: "invalid_request", message: "Sector code 99 is not in this table" },
     });
     const bad = await post("/v1/impact", { table_id: "national_2020_2", demand: [] });
     expect(bad.status).toBe(400);
