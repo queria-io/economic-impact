@@ -1,6 +1,6 @@
 # 経済波及効果 API
 
-産業連関表の逆行列係数から、最終需要の増加（イベントの開催・施設の建設・観光客の消費など）が生む生産・粗付加価値・雇用者所得の増加（経済波及効果）を計算する Cloudflare Workers の API です。表はこのリポジトリのデータセット（Queria の `io_tables`）の全国の産業連関表・接続産業連関表・延長産業連関表です。
+産業連関表の逆行列係数から、最終需要の増加（イベントの開催・施設の建設・観光客の消費など）が生む生産・粗付加価値・雇用者所得の増加（経済波及効果）を計算する Cloudflare Workers の API です。表は [queria-io/dataset-io-tables](https://github.com/queria-io/dataset-io-tables) のデータセット（Queria の `io_tables`）の全国の産業連関表・接続産業連関表・延長産業連関表です。
 
 - `GET /v1/tables`: 計算に使える表の一覧（`kind`・`year` で絞る）
 - `GET /v1/tables/{table_id}`: 表の部門と係数
@@ -34,7 +34,7 @@ curl -X POST "https://economic-impact.queria.io/v1/impact?key=$KEY" \
 自分の Cloudflare アカウントの Worker として、同じ API を動かせます。産業連関表は自分の R2 バケットに写して読みます。写すのは更新のときだけで、API を呼ぶたびに data.queria.io を読むことはありません。Node.js・pnpm・[uv](https://docs.astral.sh/uv/) を使います。
 
 ```bash
-cd worker
+cd apis/economic-impact
 pnpm install
 npx wrangler login
 npx wrangler r2 bucket create io-tables-data
@@ -69,7 +69,7 @@ pnpm install
 pnpm test        # vitest
 pnpm typecheck
 pnpm check       # oxlint + oxfmt --check
-pnpm dev         # data.queria.io の公開のデータを読む（worker/wrangler.dev.jsonc）
+pnpm dev         # data.queria.io の公開のデータを読む（wrangler.dev.jsonc）
 ```
 
 データは data.queria.io の `datasets/queria/io_tables/` から、FDL の `refs/heads/main` が指すバージョンの Parquet を HTTP の Range で読みます（`src/source.ts`）。
@@ -82,4 +82,4 @@ stg は誰でも呼べますが、キーなしの試用はなく、stg の Queri
 
 ## ライセンス
 
-MIT License（`LICENSE`）。データは出典の利用条件に従います（リポジトリの README.md）。
+MIT License（`LICENSE`）。データは出典の利用条件に従います（[dataset-io-tables の README](https://github.com/queria-io/dataset-io-tables#readme)）。
