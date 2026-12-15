@@ -70,6 +70,25 @@ describe("API", () => {
     expect(body.table.table_id).toBe("national_2020_2");
   });
 
+  it("未定義のクエリパラメータを拒否する", async () => {
+    const res = await get("/v1/tables?yaer=2020");
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: { code: "invalid_request", message: "Unknown parameter: yaer" },
+    });
+  });
+
+  it("demand の要素に未定義のキーがあれば拒否する", async () => {
+    const res = await post("/v1/impact", {
+      table_id: TABLE.table_id,
+      demand: [{ sector: "01", amount: 100, unit: "JPY" }],
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: { code: "invalid_request", message: "Unknown parameter: unit" },
+    });
+  });
+
   it("入力の誤りは invalid_request で返す", async () => {
     const unknown = await post("/v1/impact", {
       table_id: "national_2020_2",

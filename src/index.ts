@@ -122,7 +122,7 @@ export const makeApp = (load: Load) => {
         {
           content: { "application/json": { schema: ErrorSchema } },
           description: {
-            400: "パラメータが不正か、その表では計算できない",
+            400: "パラメータが不正 (unknown parameters を含む)、またはその表では計算できない",
             401: "API キーが正しくない (invalid_key)",
             403: "キーが止められている (key_suspended) か、キーに登録していない Origin から呼んだ (origin_not_allowed)",
             404: "その ID の表が無い",
@@ -201,7 +201,7 @@ export const makeApp = (load: Load) => {
         },
         description: "部門は表の中の順",
       },
-      ...errors([404, 429, 500]),
+      ...errors([400, 404, 429, 500]),
     },
   });
 

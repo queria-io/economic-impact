@@ -8,6 +8,8 @@
 
 仕様は `/docs`（`/openapi.json`）にあります。
 
+未定義のクエリパラメータや JSON のキー（入れ子も含む）を渡すと、400（`invalid_request`）を返します。
+
 ```bash
 curl -X POST "https://economic-impact.queria.io/v1/impact" \
   -H "Authorization: Bearer $KEY" \
