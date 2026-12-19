@@ -4,17 +4,21 @@
 import {
   type FooterCache,
   openParquet,
-  openRef,
   type ParquetFile,
   readRows,
   readWhere,
-  type Ref,
   type Store,
   tableFiles,
   type Version,
 } from "@queria-io/fdl";
 
-import { type DataOrigin, datasetStore, Unavailable } from "@queria-io/api-kit";
+import {
+  type DataOrigin,
+  datasetStore,
+  type Followed,
+  followMain,
+  Unavailable,
+} from "@queria-io/api-kit";
 import { completed } from "./completed";
 import type { Model, Sector } from "./impact";
 
@@ -156,7 +160,7 @@ export const openData = (store: Store, v: Version, cache?: FooterCache): Data =>
   return { version: versionName(v), tables: () => tables(null), model };
 };
 
-const mains = new Map<string, { store: Store; main: Ref; last?: { id: string; data: Data } }>();
+const mains = new Map<string, Followed<Data>>();
 
 /**
  * 読む先。リクエストには今わかっているバージョンで答え、refs/heads/main は裏で読み直す (waitUntil に渡す)。
@@ -168,15 +172,11 @@ export const loadData = async (
   cache: FooterCache,
   waitUntil?: (p: Promise<unknown>) => void,
 ): Promise<Data> => {
-  let entry = mains.get(dataset);
-  if (!entry) {
+  let follow = mains.get(dataset);
+  if (!follow) {
     const store = datasetStore(dataset, origin);
-    entry = { store, main: openRef(store, "refs/heads/main") };
-    mains.set(dataset, entry);
+    follow = followMain(store, (v) => openData(store, v, cache));
+    mains.set(dataset, follow);
   }
-  const e = entry;
-  const v = await e.main.current();
-  waitUntil?.(e.main.refresh().catch(console.error));
-  if (e.last?.id !== v.record.id) e.last = { id: v.record.id, data: openData(e.store, v, cache) };
-  return e.last.data;
+  return (await follow(waitUntil)).value;
 };
