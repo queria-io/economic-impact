@@ -18,6 +18,7 @@ import {
 } from "@queria-io/fdl";
 
 import { Unavailable } from "@queria-io/api-kit";
+import { completed } from "./completed";
 import type { Model, Sector } from "./impact";
 
 export { Unavailable };
@@ -53,23 +54,6 @@ export type Data = {
 /** 応答に載せるバージョン (io_tables-日付-ID の頭 8 桁) */
 export const versionName = (v: Version): string =>
   `io_tables-${v.record.created_at.slice(0, 10).replaceAll("-", "")}-${v.record.id.slice(0, 8)}`;
-
-/** 開いた結果を覚える。失敗は覚えず、次に呼ばれたときに開き直す。覚える数は max まで (古いものから捨てる) */
-const once = <K, T>(open: (key: K) => Promise<T>, max = Infinity): ((key: K) => Promise<T>) => {
-  const kept = new Map<K, Promise<T>>();
-  return (key) => {
-    const hit = kept.get(key);
-    if (hit) return hit;
-    const value = open(key);
-    kept.set(key, value);
-    if (kept.size > max) kept.delete(kept.keys().next().value as K);
-    // 追い出したあとに失敗したものが、同じ鍵で開き直したものを消さないようにする
-    value.catch(() => {
-      if (kept.get(key) === value) kept.delete(key);
-    });
-    return value;
-  };
-};
 
 const num = (v: unknown): number => Number(v);
 const numOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
@@ -131,7 +115,7 @@ export const buildModel = (
 
 /** 1 つのバージョンの読み口。削除ファイルのある表は Parquet だけでは読めないので止める */
 export const openData = (store: Store, v: Version, cache?: FooterCache): Data => {
-  const files = once(async (table: string): Promise<ParquetFile[]> => {
+  const files = completed(async (table: string): Promise<ParquetFile[]> => {
     const data = tableFiles(v, table) ?? [];
     if (data.length === 0) throw new Unavailable(`No ${table}`);
     if (data.some((f) => f.deletes)) throw new Unavailable(`${table} has deletes`);
@@ -141,7 +125,7 @@ export const openData = (store: Store, v: Version, cache?: FooterCache): Data =>
     (await Promise.all((await files(table)).map((f) => readWhere(f, "table_id", tableId)))).flat();
   // 係数を計算した表 (multipliers_by_sector に行のある表) だけを返す。行と列の国内生産額が合わない表は
   // japan.tables にあっても係数が無い (pipelines/derive.py)
-  const tables = once(async (): Promise<TableInfo[]> => {
+  const tables = completed(async (): Promise<TableInfo[]> => {
     const [rows, computed] = await Promise.all([
       files(TABLES.tables).then((fs) => Promise.all(fs.map((f) => readRows(f)))),
       files(TABLES.multipliers).then((fs) =>
@@ -156,7 +140,7 @@ export const openData = (store: Store, v: Version, cache?: FooterCache): Data =>
       .sort((a, b) => a.table_id.localeCompare(b.table_id));
   });
   // 190 部門の表で逆行列係数は 36,100 個 (Float64Array で 290 KB)。isolate に 20 表まで覚える
-  const model = once(async (tableId: string): Promise<Model | null> => {
+  const model = completed(async (tableId: string): Promise<Model | null> => {
     const known = (await tables(null)).find((t) => t.table_id === tableId);
     if (!known) return null;
     const [rows, inverse] = await Promise.all([
