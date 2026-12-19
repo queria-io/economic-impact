@@ -4,6 +4,7 @@ import { createRoute, z } from "@hono/zod-openapi";
 import {
   type ApiBindings,
   apiApp,
+  dataOriginOf,
   ErrorSchema,
   reject,
   Unavailable,
@@ -13,7 +14,7 @@ import { cacheApiFooterCache } from "@queria-io/fdl";
 import type { Context } from "hono";
 
 import { impact } from "./impact";
-import { type Data, dataOptionsOf, loadData, type TableInfo } from "./source";
+import { type Data, loadData, type TableInfo } from "./source";
 
 export type Env = ApiBindings & {
   /** 産業連関表のデータセット (handle/name)。data.queria.io/datasets/<DATASET>/ から読む */
@@ -50,7 +51,7 @@ export type Load = (env: Env, waitUntil?: (p: Promise<unknown>) => void) => Prom
 const fromQueria: Load = (env, waitUntil) =>
   loadData(
     env.DATASET,
-    dataOptionsOf(env),
+    dataOriginOf(env),
     cacheApiFooterCache(
       caches.default,
       `https://fdl.invalid/footer/${encodeURIComponent(env.DATASET)}/`,

@@ -3,9 +3,6 @@
 // leontief_inverse_coefficients と multipliers_by_sector は表 ID の順に並べてあり、行グループの最小・最大で 1 つの表の行だけを読む
 import {
   type FooterCache,
-  type HttpOptions,
-  httpStore,
-  r2Store,
   openParquet,
   openRef,
   type ParquetFile,
@@ -17,7 +14,7 @@ import {
   type Version,
 } from "@queria-io/fdl";
 
-import { Unavailable } from "@queria-io/api-kit";
+import { type DataOrigin, datasetStore, Unavailable } from "@queria-io/api-kit";
 import { completed } from "./completed";
 import type { Model, Sector } from "./impact";
 
@@ -159,44 +156,6 @@ export const openData = (store: Store, v: Version, cache?: FooterCache): Data =>
   return { version: versionName(v), tables: () => tables(null), model };
 };
 
-/**
- * データセットの読み方。本番は data-gateway へのサービスバインディング (entrypoint は Internal) で読み、名乗らない。
- * 手元 (pnpm dev) はふつうの fetch で公開の URL (data.queria.io) を読む。
- * セルフホストは、写してある自分の R2 バケット (bucket、datasets/<dataset>/ の下) を読み、data.queria.io は読まない
- */
-export type DataOptions = HttpOptions & { bucket?: R2Bucket };
-
-export const dataOptionsOf = (env: {
-  DATA?: R2Bucket;
-  DATA_GATEWAY?: Fetcher;
-  QUERIA_TOKEN?: string;
-}): DataOptions => {
-  const { DATA: bucket, DATA_GATEWAY: gateway, QUERIA_TOKEN: token } = env;
-  if (bucket) return { bucket };
-  return gateway
-    ? { fetch: (input, init) => gateway.fetch(input, init) }
-    : { headers: token ? { Authorization: `Bearer ${token}` } : {} };
-};
-
-/** データセット (handle/name) の FDL のリポジトリの URL */
-export const datasetUrl = (dataset: string): string =>
-  `https://data.queria.io/datasets/${dataset}/`;
-
-/** データセットの読み口 (bucket があればその datasets/<dataset>/ の下、無ければ data.queria.io)。読みの失敗は Unavailable にする */
-export const datasetStore = (dataset: string, { bucket, ...http }: DataOptions): Store => {
-  const store = bucket
-    ? r2Store(bucket, `datasets/${dataset}/`)
-    : httpStore(datasetUrl(dataset), http);
-  const unavailable = (e: unknown): never => {
-    throw new Unavailable("データを読めません", { cause: e });
-  };
-  return {
-    text: (key) => store.text(key).catch(unavailable),
-    size: (key) => store.size(key).catch(unavailable),
-    range: (key, offset, length) => store.range(key, offset, length).catch(unavailable),
-  };
-};
-
 const mains = new Map<string, { store: Store; main: Ref; last?: { id: string; data: Data } }>();
 
 /**
@@ -205,13 +164,13 @@ const mains = new Map<string, { store: Store; main: Ref; last?: { id: string; da
  */
 export const loadData = async (
   dataset: string,
-  http: DataOptions,
+  origin: DataOrigin,
   cache: FooterCache,
   waitUntil?: (p: Promise<unknown>) => void,
 ): Promise<Data> => {
   let entry = mains.get(dataset);
   if (!entry) {
-    const store = datasetStore(dataset, http);
+    const store = datasetStore(dataset, origin);
     entry = { store, main: openRef(store, "refs/heads/main") };
     mains.set(dataset, entry);
   }
