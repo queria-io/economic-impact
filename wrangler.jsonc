@@ -15,7 +15,7 @@
   // entrypoint の Internal は Queria の API の Worker 用の入口で、トークンなしで公開データを読める
   "services": [
     { "binding": "DATA_GATEWAY", "service": "queria-data-gateway", "entrypoint": "Internal" },
-    // API キーの照合と回数の上限 (@queria-io/api-kit)。queria.io の queria-api-keys
+    // API キーの照合と回数の上限 (src/api/keys.ts)。queria.io の queria-api-keys
     { "binding": "KEYS", "service": "queria-api-keys" },
   ],
   // 検索語入りの URL を Workers Logs に残さない

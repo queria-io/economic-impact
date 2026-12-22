@@ -2,6 +2,8 @@
 // Parquet を、data.queria.io から HTTP の Range で読む。Sync で main が進めば、デプロイなしで読む先が切り替わる。
 // leontief_inverse_coefficients と multipliers_by_sector は表 ID の順に並べてあり、行グループの最小・最大で 1 つの表の行だけを読む
 import {
+  follow,
+  type Followed,
   type FooterCache,
   openParquet,
   type ParquetFile,
@@ -12,13 +14,8 @@ import {
   type Version,
 } from "@queria-io/fdl";
 
-import {
-  type DataOrigin,
-  datasetStore,
-  type Followed,
-  followMain,
-  Unavailable,
-} from "@queria-io/api-kit";
+import { type DataOrigin, datasetStore } from "./api/dataset";
+import { Unavailable } from "./api/errors";
 import { completed } from "./completed";
 import type { Model, Sector } from "./impact";
 
@@ -172,11 +169,11 @@ export const loadData = async (
   cache: FooterCache,
   waitUntil?: (p: Promise<unknown>) => void,
 ): Promise<Data> => {
-  let follow = mains.get(dataset);
-  if (!follow) {
+  let followed = mains.get(dataset);
+  if (!followed) {
     const store = datasetStore(dataset, origin);
-    follow = followMain(store, (v) => openData(store, v, cache));
-    mains.set(dataset, follow);
+    followed = follow(store, (v) => openData(store, v, cache));
+    mains.set(dataset, followed);
   }
-  return (await follow(waitUntil)).value;
+  return (await followed(waitUntil)).value;
 };

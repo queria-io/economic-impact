@@ -1,15 +1,9 @@
 // 経済波及効果 API。産業連関表の逆行列係数 (Queria の io_tables) から、最終需要の増加が生む生産・粗付加価値・
 // 雇用者所得の増加を返す (README.md)。応答は Queria の API で共通の形 (snake_case・source・{"error":{"code","message"}})
 import { createRoute, z } from "@hono/zod-openapi";
-import {
-  type ApiBindings,
-  apiApp,
-  dataOriginOf,
-  ErrorSchema,
-  reject,
-  Unavailable,
-  waitUntilOf,
-} from "@queria-io/api-kit";
+import { type ApiBindings, apiApp, ErrorSchema, reject, waitUntilOf } from "./api/app";
+import { dataOriginOf } from "./api/dataset";
+import { Unavailable } from "./api/errors";
 import { cacheApiFooterCache } from "@queria-io/fdl";
 import type { Context } from "hono";
 
@@ -67,7 +61,7 @@ export const makeApp = (load: Load) => {
       throw new Unavailable("cannot read the data", { cause: e });
     }
   };
-  // エラーの形・CORS・API キーの照合 (/v1/*) は共通 (@queria-io/api-kit)。計算できない入力は ImpactError (invalid_request)
+  // エラーの形・CORS・API キーの照合 (/v1/*) は src/api/app.ts。計算できない入力は ImpactError (invalid_request)
   const app = apiApp<{ Bindings: Env }>("economic-impact");
 
   const Source = z

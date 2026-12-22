@@ -37,7 +37,6 @@ curl -X POST "https://economic-impact.queria.io/v1/impact" \
 自分の Cloudflare アカウントの Worker として、同じ API を動かせます。産業連関表は自分の R2 バケットに写して読みます。写すのは更新のときだけで、API を呼ぶたびに data.queria.io を読むことはありません。Node.js・pnpm・[uv](https://docs.astral.sh/uv/) を使います。
 
 ```bash
-cd apis/economic-impact
 pnpm install
 npx wrangler login
 npx wrangler r2 bucket create io-tables-data
