@@ -1,4 +1,4 @@
-import { ApiError } from "@queria-io/api-kit";
+import { ApiError } from "./api/errors";
 
 // 経済波及効果の計算。逆行列係数 [I-(I-M)A]^-1 と部門ごとの係数 (データセットの multipliers_by_sector) から、
 // 最終需要の増加が生む生産・粗付加価値・雇用者所得の増加を、掛け算と足し算だけで求める。
