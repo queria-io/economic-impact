@@ -7,15 +7,14 @@
   "workers_dev": true,
   "routes": [{ "pattern": "economic-impact.queria.io", "custom_domain": true }],
   "preview_urls": true,
+  // 産業連関表の索引 (pnpm build が public/ に作る)。まず Worker が受け、外からは返さない
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
   "vars": {
-    // 産業連関表のデータセット。data.queria.io/datasets/queria/io_tables/ の refs/heads/main が指すバージョンを読む (src/source.ts)
+    // 索引を作ったデータセット。応答の source に載せる
     "DATASET": "queria/io_tables",
   },
-  // data.queria.io は同じゾーンの Worker route なので、fetch ではなくサービスバインディングで呼ぶ。
-  // entrypoint の Internal は Queria の API の Worker 用の入口で、トークンなしで公開データを読める
   "services": [
-    { "binding": "DATA_GATEWAY", "service": "queria-data-gateway", "entrypoint": "Internal" },
-    // API キーの照合と回数の上限 (src/api/keys.ts)。queria.io の queria-api-keys
+    // API キーの照合と回数の上限 (src/api)。queria.io の queria-api-keys
     { "binding": "KEYS", "service": "queria-api-keys" },
   ],
   // 検索語入りの URL を Workers Logs に残さない
@@ -26,7 +25,6 @@
     "logs": { "invocation_logs": false },
   },
   // stg (economic-impact.stg.queria.io)。キーの照合は queria-api-keys-stg。
-  // データは本番と同じ data.queria.io の公開データセットを読むだけ。
   // named env はバインディングを継承しないので全部書き直す。workers.dev と preview URL は出さない（入口は stg のドメインだけ）
   "env": {
     "stg": {
@@ -34,11 +32,9 @@
       "workers_dev": false,
       "preview_urls": false,
       "routes": [{ "pattern": "economic-impact.stg.queria.io", "custom_domain": true }],
+      "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
       "vars": { "DATASET": "queria/io_tables" },
-      "services": [
-        { "binding": "DATA_GATEWAY", "service": "queria-data-gateway", "entrypoint": "Internal" },
-        { "binding": "KEYS", "service": "queria-api-keys-stg" },
-      ],
+      "services": [{ "binding": "KEYS", "service": "queria-api-keys-stg" }],
     },
   },
 }

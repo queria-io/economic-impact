@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev -c wrangler.dev.jsonc",
-    "self-host": "wrangler deploy -c wrangler.self-host.jsonc",
-    "mirror": "uvx --from 'fdl-cli[s3]>=0.45.1' fdl mirror https://data.queria.io/datasets/queria/io_tables/ s3://${R2_BUCKET:-io-tables-data}/datasets/queria/io_tables/",
-    "deploy": "wrangler deploy",
-    "deploy:stg": "wrangler deploy --env stg",
+    "build": "sdb build",
+    "dev": "pnpm build && wrangler dev -c wrangler.dev.jsonc",
+    "self-host": "pnpm build && wrangler deploy -c wrangler.self-host.jsonc",
+    "deploy": "pnpm build && wrangler deploy",
+    "deploy:stg": "pnpm build && wrangler deploy --env stg",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "check": "oxlint && oxfmt --check .",
@@ -16,12 +16,14 @@
   },
   "dependencies": {
     "@hono/zod-openapi": "^1.6.3",
-    "@queria-io/fdl": "^0.32.0",
     "hono": "^4.13.14",
+    "static-db-builder": "^0.8.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261014.1",
+    "@queria-io/fdl": "^0.32.0",
+    "@types/node": "26.6.12",
     "oxfmt": "^0.73.0",
     "oxlint": "^1.76.0",
     "typescript": "^5.7.4",

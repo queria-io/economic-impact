@@ -1,24 +1,18 @@
 // 経済波及効果 API。産業連関表の逆行列係数 (Queria の io_tables) から、最終需要の増加が生む生産・粗付加価値・
 // 雇用者所得の増加を返す (README.md)。応答は Queria の API で共通の形 (snake_case・source・{"error":{"code","message"}})
 import { createRoute, z } from "@hono/zod-openapi";
-import { type ApiBindings, apiApp, ErrorSchema, reject, waitUntilOf } from "./api/app";
-import { dataOriginOf } from "./api/dataset";
-import { Unavailable } from "./api/errors";
-import { cacheApiFooterCache } from "@queria-io/fdl";
 import type { Context } from "hono";
 
+import { type ApiBindings, apiApp, ErrorSchema, reject } from "./api/app";
+import { Unavailable } from "./api/errors";
 import { impact } from "./impact";
-import { type Data, loadData, type TableInfo } from "./source";
+import { assetFiles, type Data, openData, type TableInfo } from "./source";
 
 export type Env = ApiBindings & {
-  /** 産業連関表のデータセット (handle/name)。data.queria.io/datasets/<DATASET>/ から読む */
+  /** 索引を作ったデータセット (handle/name)。応答の source に載せる */
   DATASET: string;
-  /** データを写した自分の R2 バケット (セルフホスト)。datasets/<データセット>/ の下に置く。あれば data.queria.io を読まない */
-  DATA?: R2Bucket;
-  /** Queria の API トークン (任意、secret)。DATA も DATA_GATEWAY も無いときに名乗り、data.queria.io の上限をトークンごとにする */
-  QUERIA_TOKEN?: string;
-  /** data.queria.io (Queria の data-gateway)。無ければふつうの fetch で読む */
-  DATA_GATEWAY?: Fetcher;
+  /** 産業連関表の索引 (pnpm build が public/ に作る静的アセット) */
+  ASSETS: Fetcher;
 };
 
 const API_VERSION = "0.1.0";
@@ -39,29 +33,21 @@ const sourceOf = (dataset: string, version: string, tables: readonly TableInfo[]
   ].join(" / "),
 });
 
-/** データを読む。テストでは手元の値を渡す。waitUntil にはリクエストのあとも続ける処理を渡す */
-export type Load = (env: Env, waitUntil?: (p: Promise<unknown>) => void) => Promise<Data>;
+/** データを読む。テストでは手元の値を渡す */
+export type Load = (env: Env) => Promise<Data>;
 
-const fromQueria: Load = (env, waitUntil) =>
-  loadData(
-    env.DATASET,
-    dataOriginOf(env),
-    cacheApiFooterCache(
-      caches.default,
-      `https://fdl.invalid/footer/${encodeURIComponent(env.DATASET)}/`,
-    ),
-    waitUntil,
-  );
+let opened: (() => Promise<Data>) | undefined;
+const fromAssets: Load = (env) => (opened ??= openData(assetFiles(env.ASSETS)))();
 
 export const makeApp = (load: Load) => {
   const data = async (c: Context<{ Bindings: Env }>) => {
     try {
-      return await load(c.env, waitUntilOf(c));
+      return await load(c.env);
     } catch (e) {
       throw new Unavailable("cannot read the data", { cause: e });
     }
   };
-  // エラーの形・CORS・API キーの照合 (/v1/*) は src/api/app.ts。計算できない入力は ImpactError (invalid_request)
+  // エラーの形・CORS・API キーの照合 (/v1/*) は共通 (src/api)。計算できない入力は ImpactError (invalid_request)
   const app = apiApp<{ Bindings: Env }>("economic-impact");
 
   const Source = z
@@ -201,8 +187,8 @@ export const makeApp = (load: Load) => {
   });
 
   const find = async (d: Data, id: string) => {
-    const table = (await d.tables()).find((t) => t.table_id === id);
-    const model = table ? await d.model(id) : null;
+    const [tables, model] = await Promise.all([d.tables(), d.model(id)]);
+    const table = tables.find((t) => t.table_id === id);
     return table && model ? { table, model } : null;
   };
 
@@ -390,4 +376,4 @@ export const makeApp = (load: Load) => {
   return app;
 };
 
-export default makeApp(fromQueria);
+export default makeApp(fromAssets);
