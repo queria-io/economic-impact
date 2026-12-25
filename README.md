@@ -26,7 +26,7 @@ curl -X POST "https://economic-impact.queria.io/v1/impact" \
 3. 2 次波及効果: X1 で増えた雇用者所得に消費転換係数 k を掛けた額を、民間消費支出の構成比で部門に配った需要から生まれる生産。`consumption_rate`（k）を渡したときだけ計算します
 4. 粗付加価値と雇用者所得は、それぞれの生産に部門の粗付加価値率と雇用者所得率を掛けて求めます
 
-逆行列係数と部門ごとの係数は、データセットの `japan.leontief_inverse` と `japan.sector_multipliers` をバッチで計算したものです。API は表 ID で 1 つの表の行だけを読み、掛け算と足し算だけをします。
+逆行列係数と部門ごとの係数は、データセットの `japan.leontief_inverse_coefficients` と `japan.multipliers_by_sector` をバッチで計算したものです。API は表 ID で 1 つの表のファイルだけを読み、掛け算と足し算だけをします。
 
 - 需要は生産者価格で渡します。購入者価格の金額は、商業マージンと運輸マージンを商業・運輸の部門に分けてから渡してください
 - 全国の表なので、都道府県・市区町村の中だけの効果ではなく、国内全体の効果になります
@@ -34,53 +34,43 @@ curl -X POST "https://economic-impact.queria.io/v1/impact" \
 
 ## セルフホスト
 
-自分の Cloudflare アカウントの Worker として、同じ API を動かせます。産業連関表は自分の R2 バケットに写して読みます。写すのは更新のときだけで、API を呼ぶたびに data.queria.io を読むことはありません。Node.js・pnpm・[uv](https://docs.astral.sh/uv/) を使います。
+自分の Cloudflare アカウントの Worker として、同じ API を動かせます。産業連関表の索引は手元で作り、Worker の静的アセットとして一緒にデプロイします。Node.js 24 と pnpm を使います。
 
 ```bash
+git clone https://github.com/queria-io/economic-impact.git
+cd economic-impact
 pnpm install
 npx wrangler login
-npx wrangler r2 bucket create io-tables-data
-```
-
-R2 の [API トークン](https://developers.cloudflare.com/r2/api/tokens/)（S3 互換）を作り、環境変数に入れます。
-
-```bash
-export AWS_ENDPOINT_URL=https://<アカウント ID>.r2.cloudflarestorage.com
-export AWS_ACCESS_KEY_ID=…
-export AWS_SECRET_ACCESS_KEY=…
-```
-
-表を写して、デプロイします。
-
-```bash
-pnpm mirror
 pnpm self-host
 ```
 
 `https://economic-impact.<アカウントのサブドメイン>.workers.dev` で API が動きます。設定は [`wrangler.self-host.jsonc`](wrangler.self-host.jsonc) にあります。
 
-- `pnpm mirror` は [`fdl mirror`](https://fdl.queria.io/reference/cli#fdl-mirror) で、`https://data.queria.io/datasets/queria/io_tables/` の今のバージョンを `s3://io-tables-data/datasets/queria/io_tables/` に写します。data.queria.io への要求は 1 分に 200 回までに間引くので、トークンなしの上限（IP アドレスごとに 1 分 300 回）の中で写せます。バケット名を変えるときは `R2_BUCKET` に入れ、`wrangler.self-host.jsonc` の `bucket_name` も合わせます
-- Queria の表は更新されます。追従するのは必要なときだけで構いません。追従するときは `pnpm mirror` をもう一度実行します。写してあるファイルは飛ばすので、新しいファイルだけが写ります。`pnpm mirror --prune` で、今のバージョンが使わない古いファイルをバケットから消せます
-- データの更新を引き受ける代わりに、API の呼び出しに Queria への依存も料金もありません
+- `pnpm self-host` は、data.queria.io の `io_tables` の今のバージョンから索引を作ってからデプロイします。API を呼ぶたびに data.queria.io を読むことはありません。新しいデータを使うときは、もう一度実行します
+- API の呼び出しに Queria への依存も料金もありません
 - API キーの照合と回数の上限は付けていません。外に公開するときは、Cloudflare の WAF のレート制限などで上限をかけます
 
 ## 開発
 
 ```bash
 pnpm install
+pnpm build       # data.queria.io の io_tables から索引を作る（public/data/ と src/sdb.generated.ts）
 pnpm test        # vitest
 pnpm typecheck
 pnpm check       # oxlint + oxfmt --check
-pnpm dev         # data.queria.io の公開のデータを読む（wrangler.dev.jsonc）
+pnpm dev         # 索引を作ってから起動する（wrangler.dev.jsonc）
 ```
 
-データは data.queria.io の `datasets/queria/io_tables/` から、FDL の `refs/heads/main` が指すバージョンの Parquet を HTTP の Range で読みます（`src/source.ts`）。
+[SDB](https://github.com/queria-io/static-db-builder) が、[`sdb.config.ts`](sdb.config.ts) の設定で data.queria.io の `datasets/queria/io_tables/` から索引を作ります。索引は 1 つの産業連関表を 1 行にまとめた表で、Worker（`src/source.ts`）は表の一覧と、表 ID のファイル 1 つだけを読みます。
+
+- `public/` は Git に入れません。`src/sdb.generated.ts`（列の型と検索の一覧）は生成されたファイルで、Git に入れます
+- データセットの列や型が変わるとビルドが止まります。内容を確認して `pnpm exec sdb build --update` で受け入れ、書き換わった `src/sdb.generated.ts` をコミットします
 
 ## デプロイ
 
-Cloudflare の Workers Builds が、`production` ブランチへの push で本番（`queria-economic-impact`、https://economic-impact.queria.io）に、`main` への push で stg（`queria-economic-impact-stg`、https://economic-impact.stg.queria.io）にデプロイします。main に入った変更は、main → production の PR を「Create a merge commit」でマージすると本番に出ます。
+Cloudflare の Workers Builds が、`production` ブランチへの push で本番（`queria-economic-impact`、https://economic-impact.queria.io）に、`main` への push で stg（`queria-economic-impact-stg`、https://economic-impact.stg.queria.io）にデプロイします。main に入った変更は、main → production の PR を「Create a merge commit」でマージすると本番に出ます。索引は `pnpm run deploy` と `pnpm run deploy:stg` の中で作ります。`io_tables` に新しい表を足したときは、もう一度デプロイすると API に反映されます。
 
-stg は誰でも呼べますが、キーなしの試用はなく、stg の Queria で発行した API キーが要ります。キーは stg の Queria で照合します。データは本番と同じ data.queria.io の公開データセットを読みます。手でデプロイするときは `pnpm run deploy`（本番）か `pnpm run deploy:stg`（stg）を実行します。
+stg は誰でも呼べますが、キーなしの試用はなく、stg の Queria で発行した API キーが要ります。キーは stg の Queria で照合します。索引は本番と同じ data.queria.io の公開データセットから作ります。手でデプロイするときは `pnpm run deploy`（本番）か `pnpm run deploy:stg`（stg）を実行します。
 
 ## ライセンス
 

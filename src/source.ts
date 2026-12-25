@@ -1,44 +1,17 @@
-// データの置き場。Queria の io_tables データセット (FDL のリポジトリ) の refs/heads/main が指すバージョンの
-// Parquet を、data.queria.io から HTTP の Range で読む。Sync で main が進めば、デプロイなしで読む先が切り替わる。
-// leontief_inverse_coefficients と multipliers_by_sector は表 ID の順に並べてあり、行グループの最小・最大で 1 つの表の行だけを読む
-import {
-  follow,
-  type Followed,
-  type FooterCache,
-  openParquet,
-  type ParquetFile,
-  readRows,
-  readWhere,
-  type Store,
-  tableFiles,
-  type Version,
-} from "@queria-io/fdl";
+// 産業連関表の読み口。sdb build が io_tables データセットから作った索引 (sdb.config.ts) を、Worker の静的アセットから読む
+import { createClient, httpFiles, loadManifest, type Manifest } from "static-db-builder/client";
 
-import { type DataOrigin, datasetStore } from "./api/dataset";
 import { Unavailable } from "./api/errors";
 import { completed } from "./completed";
-import type { Model, Sector } from "./impact";
+import type { Model } from "./impact";
+import { type Rows, search } from "./sdb.generated";
 
 export { Unavailable };
 
-/** 読む表。FDL では右の名前 (スキーマ.表) で引く */
-export const TABLES = {
-  tables: "japan.tables",
-  multipliers: "japan.multipliers_by_sector",
-  inverse: "japan.leontief_inverse_coefficients",
-} as const;
-
 /** 表の一覧の 1 行 (japan.tables のうち、逆行列係数のある表) */
-export type TableInfo = {
-  table_id: string;
+export type TableInfo = Omit<Rows["tables"], "kind" | "price" | "source_url"> & {
   kind: "national" | "linked" | "extended";
-  series: string | null;
-  year: number;
   price: "nominal" | "real";
-  real_base_year: number | null;
-  classification: string;
-  sector_count: number;
-  title: string;
   source_url: string | null;
 };
 
@@ -49,131 +22,71 @@ export type Data = {
   model: (tableId: string) => Promise<Model | null>;
 };
 
-/** 応答に載せるバージョン (io_tables-日付-ID の頭 8 桁) */
-export const versionName = (v: Version): string =>
-  `io_tables-${v.record.created_at.slice(0, 10).replaceAll("-", "")}-${v.record.id.slice(0, 8)}`;
+/** 索引のファイルを読む。無いファイルは null */
+export type Files = (path: string) => Promise<ArrayBuffer | null>;
 
-const num = (v: unknown): number => Number(v);
-const numOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+/** 静的アセットから読む */
+export const assetFiles = (assets: Fetcher): Files =>
+  httpFiles("https://assets.local/", (url) => assets.fetch(url));
+
+/** 応答に載せるバージョン (io_tables-日付-ID の頭 8 桁) */
+const versionName = (m: Manifest): string =>
+  `io_tables-${(m.created_at ?? "").slice(0, 10).replaceAll("-", "")}-${m.version.slice(0, 8)}`;
 
 /** 決まった値のどれか。知らない値はデータの形が変わったものとして止める */
-const oneOf = <T extends string>(v: unknown, values: readonly T[]): T => {
+const oneOf = <T extends string>(v: string, values: readonly T[]): T => {
   const found = values.find((x) => x === v);
-  if (found === undefined) throw new Unavailable(`Unknown value ${String(v)}`);
+  if (found === undefined) throw new Unavailable(`Unknown value ${v}`);
   return found;
 };
 
-/** BigInt を含む行を数にする (Parquet の INTEGER は number、BIGINT は bigint で来る) */
-export const toTableInfo = (r: Record<string, unknown>): TableInfo => ({
-  table_id: String(r.table_id),
-  kind: oneOf(r.kind, ["national", "linked", "extended"] as const),
-  series: (r.series as string | null) ?? null,
-  year: num(r.year),
-  price: oneOf(r.price, ["nominal", "real"] as const),
-  real_base_year: numOrNull(r.real_base_year),
-  classification: String(r.classification),
-  sector_count: num(r.sector_count),
-  title: String(r.title),
-  source_url: (r.source_url as string | null) ?? null,
+const toTableInfo = (r: Rows["tables"]): TableInfo => ({
+  ...r,
+  kind: oneOf(r.kind, ["national", "linked", "extended"]),
+  price: oneOf(r.price, ["nominal", "real"]),
 });
 
-/** multipliers_by_sector の行。雇用者所得率と民間消費支出の構成比は、列を足す前のバージョンでは無い */
-export const toSector = (r: Record<string, unknown>): Sector => ({
-  code: String(r.code),
-  name: String(r.name),
-  import_coefficient: num(r.import_coefficient),
-  value_added_ratio: num(r.value_added_ratio),
-  compensation_ratio: numOrNull(r.compensation_ratio),
-  household_consumption_share: numOrNull(r.household_consumption_share),
-});
-
-/**
- * 部門と逆行列係数の行からモデルを作る。部門の並びは sectors の順 (データセットでは表の中の順)。
- * 部門が無い表と、逆行列係数が全部そろわない表は作らない
- */
-export const buildModel = (
-  sectors: Sector[],
-  inverse: { row_code: string; col_code: string; open: number }[],
-): Model => {
-  const n = sectors.length;
-  if (n === 0) throw new Unavailable("No multipliers by sector");
-  const index = new Map(sectors.map((s, i) => [s.code, i]));
-  const m = new Float64Array(n * n);
-  for (const r of inverse) {
-    const i = index.get(r.row_code);
-    const j = index.get(r.col_code);
-    if (i === undefined || j === undefined)
-      throw new Unavailable(`No sector ${r.row_code} or ${r.col_code}`);
-    m[i * n + j] = r.open;
-  }
-  if (inverse.length !== n * n)
-    throw new Unavailable(`${inverse.length} inverse coefficients (expected ${n * n})`);
-  return { sectors, inverse: m };
+/** 欠けてはいけない値 */
+const present = <T>(v: T | null | undefined): T => {
+  if (v === null || v === undefined) throw new Unavailable("Missing coefficient");
+  return v;
 };
 
-/** 1 つのバージョンの読み口。削除ファイルのある表は Parquet だけでは読めないので止める */
-export const openData = (store: Store, v: Version, cache?: FooterCache): Data => {
-  const files = completed(async (table: string): Promise<ParquetFile[]> => {
-    const data = tableFiles(v, table) ?? [];
-    if (data.length === 0) throw new Unavailable(`No ${table}`);
-    if (data.some((f) => f.deletes)) throw new Unavailable(`${table} has deletes`);
-    return Promise.all(data.map((f) => openParquet(store, f, { cache })));
-  });
-  const where = async (table: string, tableId: string) =>
-    (await Promise.all((await files(table)).map((f) => readWhere(f, "table_id", tableId)))).flat();
-  // 係数を計算した表 (multipliers_by_sector に行のある表) だけを返す。行と列の国内生産額が合わない表は
-  // japan.tables にあっても係数が無い (pipelines/derive.py)
-  const tables = completed(async (): Promise<TableInfo[]> => {
-    const [rows, computed] = await Promise.all([
-      files(TABLES.tables).then((fs) => Promise.all(fs.map((f) => readRows(f)))),
-      files(TABLES.multipliers).then((fs) =>
-        Promise.all(fs.map((f) => readRows(f, { columns: ["table_id"] }))),
-      ),
-    ]);
-    const ids = new Set(computed.flat().map((r) => String(r.table_id)));
-    return rows
-      .flat()
-      .filter((r) => ids.has(String(r.table_id)) && r.price_basis === "producer")
-      .map(toTableInfo)
-      .sort((a, b) => a.table_id.localeCompare(b.table_id));
-  });
+/** 逆行列係数が全部そろわない表は作らない */
+export const toModel = (r: Rows["models"]): Model => {
+  const n = r.codes.length;
+  if (r.inverse.length !== n * n)
+    throw new Unavailable(`${r.inverse.length} inverse coefficients (expected ${n * n})`);
+  return {
+    sectors: r.codes.map((code, i) => ({
+      code: present(code),
+      name: present(r.names[i]),
+      import_coefficient: present(r.import_coefficients[i]),
+      value_added_ratio: present(r.value_added_ratios[i]),
+      compensation_ratio: r.compensation_ratios[i] ?? null,
+      household_consumption_share: r.household_consumption_shares[i] ?? null,
+    })),
+    inverse: Float64Array.from(r.inverse, present),
+  };
+};
+
+/** 索引に 1 つだけの値 (目録と表の一覧) を覚えるときのキー */
+const INDEX = "index";
+
+/** 索引の読み口。索引は Worker と一緒にデプロイするので、読んだ値は isolate の中で覚えておく */
+export const openData = (files: Files) => {
+  const manifest = completed(() => loadManifest(search.destination, files));
+  // 読みかけのファイルをリクエストをまたいで待たないよう、クライアントは読むたびに作る
+  const client = async () => createClient(search, { files, manifest: await manifest(INDEX) });
+  const tables = completed(async () => (await (await client()).tables.all()).map(toTableInfo));
   // 190 部門の表で逆行列係数は 36,100 個 (Float64Array で 290 KB)。isolate に 20 表まで覚える
-  const model = completed(async (tableId: string): Promise<Model | null> => {
-    const known = (await tables(null)).find((t) => t.table_id === tableId);
-    if (!known) return null;
-    const [rows, inverse] = await Promise.all([
-      where(TABLES.multipliers, tableId),
-      where(TABLES.inverse, tableId),
-    ]);
-    return buildModel(
-      rows.map(toSector),
-      inverse.map((r) => ({
-        row_code: String(r.row_code),
-        col_code: String(r.col_code),
-        open: num(r.open),
-      })),
-    );
+  const model = completed(async (tableId: string) => {
+    const [row] = await (await client()).models.byTable(tableId);
+    return row ? toModel(row) : null;
   }, 20);
-  return { version: versionName(v), tables: () => tables(null), model };
-};
-
-const mains = new Map<string, Followed<Data>>();
-
-/**
- * 読む先。リクエストには今わかっているバージョンで答え、refs/heads/main は裏で読み直す (waitUntil に渡す)。
- * main が進めば、読み直しが終わった次のリクエストから新しいバージョンを読む
- */
-export const loadData = async (
-  dataset: string,
-  origin: DataOrigin,
-  cache: FooterCache,
-  waitUntil?: (p: Promise<unknown>) => void,
-): Promise<Data> => {
-  let followed = mains.get(dataset);
-  if (!followed) {
-    const store = datasetStore(dataset, origin);
-    followed = follow(store, (v) => openData(store, v, cache));
-    mains.set(dataset, followed);
-  }
-  return (await followed(waitUntil)).value;
+  return async (): Promise<Data> => ({
+    version: versionName(await manifest(INDEX)),
+    tables: () => tables(INDEX),
+    model,
+  });
 };
