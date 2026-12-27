@@ -42,8 +42,7 @@ export const withModels = (source: SourcePlugin) =>
   });
 
 export default {
-  source: withModels(fdl("https://data.queria.io/datasets/queria/io_tables/")),
-  schema: "japan",
+  source: withModels(fdl("https://data.queria.io/datasets/queria/io_tables/", { schema: "japan" })),
   indexes: {
     tables: { all: all({ order: ["table_id"] }) },
     models: { byTable: exact("table_id") },
