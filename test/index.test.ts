@@ -89,6 +89,25 @@ describe("API", () => {
     });
   });
 
+  it.each(["application/x-www-form-urlencoded", "text/plain"])(
+    "Content-Type が JSON でない本文は 400 で断る (%s)",
+    async (type) => {
+      const body = JSON.stringify({
+        table_id: TABLE.table_id,
+        demand: [{ sector: "01", amount: 1 }],
+      });
+      const init = { method: "POST", body, headers: { "Content-Type": type } };
+      const res = await app.request("/v1/impact", init, env);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({
+        error: {
+          code: "invalid_request",
+          message: "Send the request body with Content-Type: application/json",
+        },
+      });
+    },
+  );
+
   it("入力の誤りは invalid_request で返す", async () => {
     const unknown = await post("/v1/impact", {
       table_id: "national_2020_2",

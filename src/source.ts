@@ -1,5 +1,5 @@
 // 産業連関表の読み口。sdb build が io_tables データセットから作った索引 (sdb.config.ts) を、Worker の静的アセットから読む
-import { createClient, httpFiles, loadManifest, type Manifest } from "static-db-builder/client";
+import { createClient, loadManifest, type Manifest } from "static-db-builder/client";
 
 import { Unavailable } from "./api/errors";
 import { completed } from "./completed";
@@ -26,12 +26,18 @@ export type Data = {
 export type Files = (path: string) => Promise<ArrayBuffer | null>;
 
 /** 静的アセットから読む */
-export const assetFiles = (assets: Fetcher): Files =>
-  httpFiles("https://assets.local/", (url) => assets.fetch(url));
+export const assetFiles =
+  (assets: Fetcher): Files =>
+  async (path) => {
+    const response = await assets.fetch(`https://assets.local/${path}`);
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Unavailable(`${path}: HTTP ${response.status}`);
+    return response.arrayBuffer();
+  };
 
 /** 応答に載せるバージョン (io_tables-日付-ID の頭 8 桁) */
 const versionName = (m: Manifest): string =>
-  `io_tables-${(m.created_at ?? "").slice(0, 10).replaceAll("-", "")}-${m.version.slice(0, 8)}`;
+  `io_tables-${(m.sourceCreatedAt ?? "").slice(0, 10).replaceAll("-", "")}-${m.sourceVersion.slice(0, 8)}`;
 
 /** 決まった値のどれか。知らない値はデータの形が変わったものとして止める */
 const oneOf = <T extends string>(v: string, values: readonly T[]): T => {
@@ -75,7 +81,7 @@ const INDEX = "index";
 
 /** 索引の読み口。索引は Worker と一緒にデプロイするので、読んだ値は isolate の中で覚えておく */
 export const openData = (files: Files) => {
-  const manifest = completed(() => loadManifest(search.destination, files));
+  const manifest = completed(() => loadManifest(search, { files }));
   // 読みかけのファイルをリクエストをまたいで待たないよう、クライアントは読むたびに作る
   const client = async () => createClient(search, { files, manifest: await manifest(INDEX) });
   const tables = completed(async () => (await (await client()).tables.all()).map(toTableInfo));
