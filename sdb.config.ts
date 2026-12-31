@@ -1,10 +1,8 @@
-import { fdlSource } from "@queria-io/fdl-files/sdb";
-import { describeSource, type SourcePlugin } from "static-db-builder/build";
+import { fdl } from "./fdl-source.ts";
+import type { SourcePlugin } from "static-db-builder/build";
 import { all, exact } from "static-db-builder/engine/parquet";
 import { workersAssets } from "static-db-builder/host/workers-assets";
 import { views } from "static-db-builder/source/views";
-
-const fdl = fdlSource(describeSource);
 
 /**
  * Worker が読む表を io_tables の japan から作る。

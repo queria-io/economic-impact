@@ -9,7 +9,7 @@
     "self-host": "pnpm build && wrangler deploy -c wrangler.self-host.jsonc",
     "deploy": "pnpm build && wrangler deploy",
     "deploy:stg": "pnpm build && wrangler deploy --env stg",
-    "test": "vitest run",
+    "test": "node --experimental-strip-types --test fdl-source.check.mjs && vitest run",
     "typecheck": "tsc --noEmit",
     "check": "oxlint && oxfmt --check .",
     "fix": "oxlint --fix && oxfmt ."
@@ -17,12 +17,12 @@
   "dependencies": {
     "@hono/zod-openapi": "^1.6.3",
     "hono": "^4.13.14",
-    "static-db-builder": "^0.19.0",
+    "static-db-builder": "0.21.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261014.1",
-    "@queria-io/fdl-files": "github:queria-io/fdl-js#b2f291fa18f61d5a624dfcd2745e4bf780774d04&path:/packages/files",
+    "@queria-io/fdl": "0.37.0",
     "@types/node": "26.6.12",
     "oxfmt": "^0.73.0",
     "oxlint": "^1.76.0",
