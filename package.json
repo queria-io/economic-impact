@@ -17,12 +17,12 @@
   "dependencies": {
     "@hono/zod-openapi": "^1.6.3",
     "hono": "^4.13.14",
-    "static-db-builder": "^0.19.0",
+    "static-db-builder": "0.27.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261014.1",
-    "@queria-io/fdl": "^0.33.1",
+    "@queria-io/fdl": "0.37.0",
     "@types/node": "26.6.12",
     "oxfmt": "^0.73.0",
     "oxlint": "^1.76.0",
