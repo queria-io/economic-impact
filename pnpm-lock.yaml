@@ -15,8 +15,8 @@ importers:
         specifier: ^4.13.14
         version: 4.13.28
       static-db-builder:
-        specifier: 0.21.0
-        version: 0.21.0(@queria-io/fdl@0.37.0)(squirreling@0.17.17)
+        specifier: github:udus122/static-db-builder#2f782829b000d7e672e49a55557dd42f3f0acc47
+        version: https://codeload.github.com/udus122/static-db-builder/tar.gz/2f782829b000d7e672e49a55557dd42f3f0acc47(@queria-io/fdl@0.37.0)(squirreling@0.17.17)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -1165,13 +1165,14 @@ packages:
   stackback@0.0.2:
     resolution: {integrity: sha512-1XMJE5fQo1jGH6Y/7ebnwPOBEkIEnT4QF32d5R1+VXdXveM0IBMJt8zfaxX1P3QhVwrYe+576+jkANtSS2mBbw==}
 
-  static-db-builder@0.21.0:
-    resolution: {integrity: sha512-VrR05TPJC+JdgYmPxTCP3C99tBG0tG+T5Pyfa2giD4npHI9BLkbuQTWExnOXwYWg7ap8YbNL+sWxkI6G41xt0Q==}
+  static-db-builder@https://codeload.github.com/udus122/static-db-builder/tar.gz/2f782829b000d7e672e49a55557dd42f3f0acc47:
+    resolution: {tarball: https://codeload.github.com/udus122/static-db-builder/tar.gz/2f782829b000d7e672e49a55557dd42f3f0acc47}
+    version: 0.0.0-semantic-release
     engines: {node: '>=22.18'}
     hasBin: true
     peerDependencies:
       '@journeyapps/wa-sqlite': ^2.0.11
-      '@queria-io/fdl': '>=0.35.0 <1.0.0'
+      '@queria-io/fdl': '>=0.37.0 <0.38.0'
       kuromojin: ^3.1.0
       pagefind: ^1.6.0
       squirreling: 0.17.17
@@ -2212,7 +2213,7 @@ snapshots:
 
   stackback@0.0.2: {}
 
-  static-db-builder@0.21.0(@queria-io/fdl@0.37.0)(squirreling@0.17.17):
+  static-db-builder@https://codeload.github.com/udus122/static-db-builder/tar.gz/2f782829b000d7e672e49a55557dd42f3f0acc47(@queria-io/fdl@0.37.0)(squirreling@0.17.17):
     dependencies:
       '@duckdb/node-api': 2.0.0-r.1
       aws4fetch: 1.0.20

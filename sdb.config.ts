@@ -1,7 +1,7 @@
-import { fdl } from "./fdl-source.ts";
 import type { SourcePlugin } from "static-db-builder/build";
 import { all, exact } from "static-db-builder/engine/parquet";
 import { workersAssets } from "static-db-builder/host/workers-assets";
+import { fdl } from "static-db-builder/source/fdl";
 import { views } from "static-db-builder/source/views";
 
 /**
