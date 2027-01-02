@@ -19,6 +19,7 @@
   ],
   // 検索語入りの URL を Workers Logs に残さない
   "observability": {
+    "redact_query_string": true,
     "enabled": true,
     "head_sampling_rate": 1,
     "issues": { "enabled": true },
